@@ -59,7 +59,7 @@ def push_db_to_github():
         ],
         check=False,
     )
-    subprocess.run(["git", "-C", str(SYNC_DIR), "push"], check=False)
+    subprocess.run(["git", "-C", str(SYNC_DIR), "push", "-u", "origin", "HEAD"], check=False)
 
 
 pull_db_from_github()
