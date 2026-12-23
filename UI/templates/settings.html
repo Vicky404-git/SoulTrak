@@ -24,11 +24,11 @@
     <section class="page-header">
       <p class="eyebrow">PREFERENCES</p>
       <h2>Settings</h2>
-      <p class="muted">Pick the theme. Your choice is saved in session.</p>
+      <p class="muted">Pick your theme and configure your Groq API key.</p>
     </section>
 
     <section class="panel narrow">
-      <h3>Theme</h3>
+      <h3>Preferences</h3>
       <form method="POST" class="stack-form">
         <label for="theme">Choose Theme
           <select name="theme" id="theme">
@@ -36,7 +36,10 @@
             <option value="dark" {% if theme == "dark" %}selected{% endif %}>Dark (ember)</option>
           </select>
         </label>
-        <button type="submit">Save Theme</button>
+        <label for="groq_api_key">Groq API Key ({{ "configured" if has_api_key else "not set" }})
+          <input type="password" name="groq_api_key" id="groq_api_key" placeholder="gsk_... (leave blank to keep current)">
+        </label>
+        <button type="submit">Save Settings</button>
       </form>
       <p class="muted current-theme">Current: <strong>{{ theme }}</strong></p>
     </section>
