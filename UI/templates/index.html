@@ -1,64 +1,54 @@
-<!-- SoulTrak\UI\templates\index.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>SoulTrak</title>
-
-  <!-- Dynamically load theme from Flask session -->
   <link rel="stylesheet" href="{{ url_for('static', filename='style-' + theme + '.css') }}">
-
 </head>
 <body>
-
   <header>
     <nav class="navbar">
       <div class="nav-left">
         <a href="{{ url_for('home') }}"><h1>SoulTrak</h1></a>
       </div>
-
-      <div class="hamburger">☰</div>
-
-      <div class="nav-right" id="nav-links">
-        <a href="{{ url_for('dashboard') }}">🏠 Dashboard</a>
-        <a href="{{ url_for('ai_page') }}">🤖 AI</a>
-        <a href="{{ url_for('progress') }}">📈 Progress</a>
-        <a href="{{ url_for('settings') }}">⚙️ Settings</a>
-        <a href="#">👤 Profile</a>
+      <div class="nav-right">
+        <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('ai_page') }}">AI</a>
+        <a href="{{ url_for('settings') }}">Settings</a>
       </div>
     </nav>
   </header>
 
-  <section class="hero">
-    <h3>Welcome to <i>SoulTrak</i></h3>
-    <p>Your AI-powered life planner & tracker.</p>
-    <a href="#features" class="cta">Explore Features ↓</a>
-  </section>
+  <main class="page">
+    <section class="hero hero-clean">
+      <p class="eyebrow">LIFE OS / PIXEL MODE</p>
+      <h2>Welcome to <span class="accent">SoulTrak</span></h2>
+      <p class="muted">Your Sōzō-powered planner, tracker, and reflection engine.</p>
+      <div class="hero-actions">
+        <a href="{{ url_for('dashboard') }}" class="cta">Open Dashboard</a>
+        <a href="{{ url_for('ai_page') }}" class="cta cta-ghost">AI &amp; Schedule</a>
+      </div>
+    </section>
 
-  <section class="features" id="features">
-    <h2>📌 Why Use SoulTrak?</h2>
-    <ul>
-      <li>📊 Daily / Weekly Logs</li>
-      <li>🤖 AI Feedback (Planner, Motivation, Time Management)</li>
-      <li>🔁 Habit Tracking</li>
-      <li>📈 Visual Progress (charts, summaries)</li>
-      <li>🔒 Secure + Private</li>
-    </ul>
-  </section>
-
-  <section class="how-it-works">
-    <h2>⚙️ How It Works</h2>
-    <ol>
-      <li>Upload your log (or auto-track)</li>
-      <li>Get AI insights</li>
-      <li>Improve focus and routines</li>
-    </ol>
-  </section>
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>Track</h3>
+        <p class="muted">Log structured events or natural language into the Sōzō timeline.</p>
+      </div>
+      <div class="panel">
+        <h3>Reflect</h3>
+        <p class="muted">Compute activity patterns and generate grounded weekly reflections.</p>
+      </div>
+      <div class="panel">
+        <h3>Plan</h3>
+        <p class="muted">Auto-schedule duration-based tasks into your working window.</p>
+      </div>
+    </section>
+  </main>
 
   <footer>
     <p>Made with ❤️ by Vikas Dhruw • SoulTrak 2025</p>
   </footer>
-
 </body>
 </html>

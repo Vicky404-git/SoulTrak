@@ -1,4 +1,3 @@
-<!-- SoulTrak\UI\templates\dash.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,71 +7,134 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style-' + theme + '.css') }}">
 </head>
 <body>
-
-  <!-- ========== Header ========== -->
   <header>
     <nav class="navbar">
       <div class="nav-left">
-        <a href="{{ url_for('home') }}"><h2>SoulTrak</h2></a>
+        <a href="{{ url_for('home') }}"><h1>SoulTrak</h1></a>
       </div>
       <div class="nav-right">
-        <a href="{{ url_for('dashboard') }}">📊 Dashboard</a>
-        <a href="{{ url_for('ai_page') }}">🤖 AI</a>
-        <a href="{{ url_for('progress') }}">📈 Progress</a>
-        <a href="{{ url_for('settings') }}">⚙️ Settings</a>
-        <a href="#">👤 Profile</a>
+        <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('ai_page') }}">AI</a>
+        <a href="{{ url_for('settings') }}">Settings</a>
       </div>
     </nav>
   </header>
 
-  <!-- ========== Dashboard Section ========== -->
-  <section class="dashboard" id="dashboard">
-    <h2>📊 Dashboard</h2>
-    <div class="cards">
-      <div class="card">🕒 Total Hours Tracked: <strong>320</strong></div>
-      <div class="card">🔥 Streak: <strong>7 days</strong></div>
-      <div class="card">✅ Tasks Completed: <strong>56</strong></div>
-    </div>
-  </section>
+  <main class="page">
+    <section class="page-header">
+      <p class="eyebrow">SOZO BACKEND / LIVE LOG</p>
+      <h2>Dashboard</h2>
+      <p class="muted">Capture events, review today, and scan the week timeline.</p>
+    </section>
 
-  <!-- ========== Logs Section ========== -->
-  <section class="logs" id="logs">
-    <h2>📁 Logs</h2>
-    <!-- Flask will inject CSV data here -->
-    <div id="csvTable">
-      {{ table_html | safe }}
-    </div>
-  </section>
+    {% if message %}<div class="notice success">{{ message }}</div>{% endif %}
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
 
-  <!-- ========== Planner Section ========== -->
-  <section class="planner" id="planner">
-    <h2>🗓️ Planner</h2>
-    <form method="POST" action="{{ url_for('ai_page') }}">
-      <label for="user_input">Choose your prompt:</label><br>
-        <select name="prompt" id="prompt">
+    <section class="cards">
+      <div class="card"><span class="card-label">Today</span><strong>{{ today_count }}</strong><span class="muted">events logged</span></div>
+      <div class="card"><span class="card-label">Total</span><strong>{{ total_events }}</strong><span class="muted">events in DB</span></div>
+      <div class="card"><span class="card-label">Top Category</span><strong>{{ top_category }}</strong><span class="muted">{{ top_category_count }} entries</span></div>
+    </section>
 
-        <option value="DailyFeedback">Daily Feedback</option>
-        <option value="WeeklyReflection">Weekly Reflection</option>
-        <option value="TimeManagement">Time Management</option>
-        <option value="Motivation">Motivation</option>
-        <option value="MorningPlanner">Morning Planner</option>
-        </select>
-        
-        <br><br>
-      <button type="submit">⚙️ Generate AI Feedback</button>
-    </form>
-
-    {% if ai_feedback %}
-      <div class="ai-response">
-        <p><strong>💬 AI Feedback:</strong> {{ ai_feedback }}</p>
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>Quick Capture</h3>
+        <form method="POST" action="{{ url_for('add_quick_event') }}" class="stack-form">
+          <div class="form-row">
+            <label>Category <input name="category" placeholder="task / study / health" required></label>
+            <label>When <input name="at" placeholder="now, yesterday 5pm (optional)"></label>
+          </div>
+          <label>Value <input name="value" placeholder="What happened?" required></label>
+          <div class="form-row">
+            <label>Tags <input name="tags" placeholder="comma,separated"></label>
+            <label>Files <input name="files" placeholder="path1,path2"></label>
+          </div>
+          <div class="form-row">
+            <label>Duration (min) <input name="duration" type="number" min="1" placeholder="30"></label>
+            <label>Priority <input name="priority" type="number" min="1" max="5" value="2"></label>
+          </div>
+          <div class="form-row form-row-inline">
+            <label class="check"><input type="checkbox" name="remind"> Remind</label>
+            <label class="small">Relates to ID <input name="relates_to" type="number" min="1" placeholder="optional"></label>
+          </div>
+          <button type="submit">+ Add Event</button>
+        </form>
       </div>
-    {% endif %}
-  </section>
 
-  <!-- ========== Footer ========== -->
+      <div class="panel">
+        <h3>Natural Log</h3>
+        <p class="muted">Write naturally. Sōzō will parse and save structured events.</p>
+        <form method="POST" action="{{ url_for('log_natural') }}" class="stack-form">
+          <label>Log
+            <textarea name="text" rows="6" placeholder="e.g. studied DSA for 2 hours and pushed the SoulTrak UI refactor..." required></textarea>
+          </label>
+          <button type="submit">⚡ Log with AI</button>
+        </form>
+
+        <h4 class="subhead">Category Stats</h4>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Category</th><th>Count</th></tr></thead>
+            <tbody>
+              {% for cat, count in stats %}
+              <tr><td>{{ cat }}</td><td>{{ count }}</td></tr>
+              {% else %}
+              <tr><td colspan="2" class="muted">No data yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Today</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Time</th><th>Category</th><th>Value</th><th>Tags</th><th>Files</th><th>Rel</th></tr></thead>
+          <tbody>
+            {% for e in today_events %}
+            <tr>
+              <td>{{ e[0] }}</td>
+              <td>{{ e[1][11:16] if e[1] and e[1]|length > 16 else e[1] }}</td>
+              <td><span class="pill">{{ e[2] }}</span></td>
+              <td class="left">{{ e[3] }}</td>
+              <td class="left muted">{{ e[5] or "—" }}</td>
+              <td class="left muted">{{ e[6] or "—" }}</td>
+              <td>{{ e[7] if e[7] is not none else "—" }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="7" class="muted">No events today. Log your first one above.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3>Timeline (Last 7 Days)</h3>
+      {% for day, events in timeline|dictsort(reverse=true) %}
+      <div class="timeline-day">
+        <div class="timeline-date">{{ day }}</div>
+        <ul class="timeline-list">
+          {% for e in events %}
+          <li>
+            <span class="time">{{ e[1][11:16] if e[1] and e[1]|length > 16 else "" }}</span>
+            <span class="pill">{{ e[2] }}</span>
+            <span class="tl-value">{{ e[3] }}</span>
+            {% if e[5] %}<span class="muted tags">#{{ e[5].replace(',', ' #') }}</span>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% else %}
+      <p class="muted">No timeline events in the last 7 days.</p>
+      {% endfor %}
+    </section>
+  </main>
+
   <footer>
     <p>Made with ❤️ by Vikas Dhruw • SoulTrak 2025</p>
   </footer>
-
 </body>
 </html>

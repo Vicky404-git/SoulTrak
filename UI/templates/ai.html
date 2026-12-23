@@ -1,86 +1,117 @@
-<!-- SoulTrak\UI\templates\ai.html -->
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>SoulTrak: AI View</title>
+  <title>SoulTrak - AI</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style-' + theme + '.css') }}">
-  <style>
-    body { font-family: sans-serif; padding: 20px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-    th, td { border: 1px solid #444; padding: 10px; text-align: center; }
-    th { background-color: #222; color: #fff; }
-    .error { color: red; margin-top: 20px; }
-    
-    pre { 
-      white-space: pre-wrap; 
-      background-color: #1e1e1e; 
-      color: #eee; 
-      padding: 15px; 
-      border-radius: 8px; 
-      font-family: monospace; 
-      font-size: 0.85rem;
-      text-align: left;  
-    }
-    
-    form { margin-top: 20px; background: rgba(255,255,255,0.05); padding: 20px; border-radius: 8px; }
-    textarea { width: 100%; height: 80px; padding: 10px; margin-top: 10px; margin-bottom: 10px; box-sizing: border-box; }
-    select { padding: 8px; width: 100%; margin-bottom: 15px; }
-    button { padding: 10px 20px; cursor: pointer; font-weight: bold; }
-    .divider { text-align: center; margin: 10px 0; font-weight: bold; color: #888; }
-  </style>
 </head>
 <body>
-
   <header>
     <nav class="navbar">
       <div class="nav-left">
         <a href="{{ url_for('home') }}"><h1>SoulTrak</h1></a>
       </div>
       <div class="nav-right">
-        <a href="{{ url_for('dashboard') }}">🏠 Dashboard</a>
-        <a href="{{ url_for('ai_page') }}">🤖 AI</a>
-        <a href="{{ url_for('progress') }}">📈 Progress</a>
-        <a href="{{ url_for('settings') }}">⚙️ Settings</a>
-        <a href="#">👤 Profile</a>
+        <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('ai_page') }}">AI</a>
+        <a href="{{ url_for('settings') }}">Settings</a>
       </div>
     </nav>
   </header>
 
-  <section class="hero">
-    <h2>📊 Recent Tracker Logs</h2>
-    <div id="table-container">
-      {{ table_html|safe }}
-    </div>
+  <main class="page">
+    <section class="page-header">
+      <p class="eyebrow">SOZO / KOSMO</p>
+      <h2>AI &amp; Schedule</h2>
+      <p class="muted">Patterns, reflections, and auto-scheduling powered by Sōzō.</p>
+    </section>
 
-    <h2>💬 Consult Brian AI</h2>
-    <form method="POST">
-      <label for="prompt_choice"><strong>Option A: Choose a standard analysis preset:</strong></label>
-      <select name="prompt_choice" id="prompt_choice">
-        <option value="">-- Select Preset Options --</option>
-        {% for key in prompt_keys %}
-          <option value="{{ key }}">{{ key }}</option>
-        {% endfor %}
-      </select>
+    {% if message %}<div class="notice success">{{ message }}</div>{% endif %}
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
 
-      <div class="divider">OR</div>
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>Activity Patterns</h3>
+        <p class="muted">Compute streaks, peak hours, and top categories for the last week.</p>
+        <form method="POST" action="{{ url_for('ai_page') }}">
+          <input type="hidden" name="action" value="patterns">
+          <button type="submit">Compute Weekly Patterns</button>
+        </form>
+      </div>
 
-      <label for="user_input"><strong>Option B: Ask Brian a custom question directly:</strong></label>
-      <textarea name="user_input" id="user_input" placeholder="e.g., How much total time did I spend coding this week? Did I take enough breaks?"></textarea>
-      
-      <button type="submit">⚡ Ask Brian</button>
-    </form>
+      <div class="panel">
+        <h3>Reflection</h3>
+        <p class="muted">Generate an AI reflection grounded in your logs and computed metrics.</p>
+        <form method="POST" action="{{ url_for('ai_page') }}" class="stack-form">
+          <input type="hidden" name="action" value="reflect">
+          <label>Period
+            <select name="period">
+              <option value="week">Week</option>
+              <option value="month">Month</option>
+            </select>
+          </label>
+          <button type="submit">Generate Reflection</button>
+        </form>
+      </div>
 
-    {% if ai_feedback %}
-      <h2>🤖 Brian's Response</h2>
-      <pre>{{ ai_feedback }}</pre>
+      <div class="panel">
+        <h3>Auto-Schedule</h3>
+        <p class="muted">Slot unscheduled duration-based tasks into 9:00–17:00 working hours.</p>
+        <form method="POST" action="{{ url_for('ai_page') }}">
+          <input type="hidden" name="action" value="schedule">
+          <button type="submit">Auto-Schedule Tasks</button>
+        </form>
+      </div>
+    </section>
+
+    {% if patterns %}
+    <section class="panel">
+      <h3>Pattern Summary</h3>
+      <div class="cards">
+        <div class="card"><span class="card-label">Events</span><strong>{{ patterns.total_events }}</strong></div>
+        <div class="card"><span class="card-label">Active Days</span><strong>{{ patterns.active_days }}</strong></div>
+        <div class="card"><span class="card-label">Longest Streak</span><strong>{{ patterns.longest_streak }}d</strong></div>
+        <div class="card"><span class="card-label">Peak</span><strong class="small-strong">{{ patterns.peak_bucket or "—" }}</strong></div>
+      </div>
+      <pre class="output">{{ patterns.formatted_summary }}</pre>
+    </section>
     {% endif %}
-  </section>
+
+    {% if reflection %}
+    <section class="panel">
+      <h3>Reflection</h3>
+      <pre class="output">{{ reflection }}</pre>
+    </section>
+    {% endif %}
+
+    {% if schedule_results is not none %}
+    <section class="panel">
+      <h3>Schedule Results</h3>
+      {% if schedule_results %}
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Task</th><th>Scheduled Start</th><th>Deadline Warning</th></tr></thead>
+          <tbody>
+            {% for value, start_iso, warning in schedule_results %}
+            <tr>
+              <td class="left">{{ value }}</td>
+              <td>{{ start_iso.replace('T', ' ')[:16] }}</td>
+              <td>{% if warning %}<span class="warn">⚠ overruns deadline</span>{% else %}<span class="muted">ok</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p class="muted">No unscheduled tasks with durations were found.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+  </main>
 
   <footer>
     <p>Made with ❤️ by Vikas Dhruw • SoulTrak 2025</p>
   </footer>
-
 </body>
 </html>

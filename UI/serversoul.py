@@ -1,35 +1,123 @@
-# serversoul.py
-from flask import Flask, render_template, request, session, redirect, url_for
-import pandas as pd
 import os
 import sys
+from datetime import datetime
+
+from flask import Flask, redirect, render_template, request, session, url_for
 
 base_dir = os.path.abspath(os.path.dirname(__file__))
-# Check if running from app subdirectory or root, adjusting path to match SoulTrak folder
-sys.path.append(os.path.join(base_dir, "..")) 
+sys.path.append(os.path.join(base_dir, ".."))
+sys.path.append("/home/vicky-404/Desktop/Projects/SOZO")
 
-from ai_brian import csvpln
-from ai_brian.prompt_templates import PROMPT_OPTIONS
+from sozo.core.services import (
+    add_event,
+    compute_activity_patterns,
+    get_stats,
+    get_timeline,
+    log_natural_events,
+    show_today,
+)
+from sozo.core.kosmo import auto_schedule_tasks
+from sozo.core.ai import generate_reflection
+from sozo.core.database import initialize_database
 
 app = Flask(__name__)
 app.secret_key = "supersecret"
+
+initialize_database()
+
 
 @app.context_processor
 def inject_theme():
     theme = session.get("theme", "solo")
     return dict(theme=theme)
 
+
+def _safe_int(value, default=None):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _dashboard_context(message=None, error=None):
+    today_events = show_today()
+    stats = get_stats()
+    timeline = get_timeline("week")
+    total_events = sum(count for _, count in stats)
+    today_count = len(today_events)
+    top_category = stats[0][0] if stats else "—"
+    top_category_count = stats[0][1] if stats else 0
+    return dict(
+        today_events=today_events,
+        stats=stats,
+        timeline=timeline,
+        total_events=total_events,
+        today_count=today_count,
+        top_category=top_category,
+        top_category_count=top_category_count,
+        message=message,
+        error=error,
+    )
+
+
 @app.route("/")
 def home():
-    return render_template("index.html")
+    return render_template("dash.html", **_dashboard_context())
 
+
+@app.route("/dash")
 @app.route("/dashboard")
 def dashboard():
-    return render_template("dash.html")
+    return render_template("dash.html", **_dashboard_context())
 
-@app.route("/progress")
-def progress():
-    return render_template("progress.html")
+
+@app.route("/add", methods=["POST"])
+def add_quick_event():
+    category = (request.form.get("category") or "").strip()
+    value = (request.form.get("value") or "").strip()
+    at = (request.form.get("at") or "").strip() or None
+    tags_raw = (request.form.get("tags") or "").strip()
+    files_raw = (request.form.get("files") or "").strip()
+    remind = request.form.get("remind") == "on"
+    relates_to = _safe_int(request.form.get("relates_to"))
+    duration = _safe_int(request.form.get("duration"))
+    priority = _safe_int(request.form.get("priority"), default=2)
+
+    if not category or not value:
+        return render_template("dash.html", **_dashboard_context(error="Category and value are required.")), 400
+
+    tags = [t.strip() for t in tags_raw.split(",") if t.strip()] if tags_raw else None
+    files = [f.strip() for f in files_raw.split(",") if f.strip()] if files_raw else None
+
+    try:
+        add_event(
+            category=category,
+            value=value,
+            at=at,
+            remind=remind,
+            tags=tags,
+            files=files,
+            relates_to=relates_to,
+            duration=duration,
+            priority=priority,
+        )
+        return render_template("dash.html", **_dashboard_context(message="Event added."))
+    except Exception as e:
+        return render_template("dash.html", **_dashboard_context(error=f"Could not add event: {e}")), 400
+
+
+@app.route("/log", methods=["POST"])
+def log_natural():
+    text = (request.form.get("text") or "").strip()
+    if not text:
+        return render_template("dash.html", **_dashboard_context(error="Natural language text is required.")), 400
+    try:
+        saved = log_natural_events(text)
+        summary = "; ".join(f"{cat}: {val}" for cat, val, _tags in saved)
+        return render_template("dash.html", **_dashboard_context(message=f"Logged {len(saved)} event(s): {summary}"))
+    except Exception as e:
+        return render_template("dash.html", **_dashboard_context(error=f"Could not log events: {e}")), 400
+
 
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
@@ -39,47 +127,52 @@ def settings():
         return redirect(url_for("settings"))
     return render_template("settings.html")
 
+
 @app.route("/ai", methods=["GET", "POST"])
 def ai_page():
-    # Looks for trak.csv in the same directory as serversoul.py or UI folder
-    csv_path = os.path.join(base_dir, "trak.csv")
-    if not os.path.exists(csv_path):
-        csv_path = os.path.join(base_dir, "..", "UI", "trak.csv")
+    context = {
+        "patterns": None,
+        "reflection": None,
+        "schedule_results": None,
+        "message": None,
+        "error": None,
+    }
 
-    df = None
-    try:
-        df = pd.read_csv(csv_path)
-        table_html = df.tail(10).to_html(classes="table", index=False)
-    except Exception as e:
-        table_html = f"<p class='error'>Error loading CSV: {e}</p>"
-
-    ai_feedback = None
-
-    if request.method == "POST" and df is not None:
-        prompt_choice = request.form.get("prompt_choice")
-        user_custom_input = request.form.get("user_input", "").strip()
-
-        # Handle Template choice vs Custom chat question
-        if prompt_choice in PROMPT_OPTIONS:
-            selected_prompt = PROMPT_OPTIONS[prompt_choice]
-        elif user_custom_input:
-            # Build a custom template on the fly using the user's question
-            selected_prompt = f"{user_custom_input}\n\nHere is my context log:\n{{{{context}}}}"
-        else:
-            selected_prompt = PROMPT_OPTIONS["Daily Feedback"]
-
+    if request.method == "POST":
+        action = (request.form.get("action") or "").strip()
         try:
-            cache_key = prompt_choice if prompt_choice in PROMPT_OPTIONS else "Custom"
-            ai_feedback = csvpln.generate_output(selected_prompt, df, prompt_key=cache_key)
+            if action == "patterns":
+                context["patterns"] = compute_activity_patterns("week")
+                context["message"] = "Weekly activity patterns computed."
+            elif action == "reflect":
+                period = (request.form.get("period") or "week").strip()
+                if period not in ("week", "month"):
+                    period = "week"
+                patterns = compute_activity_patterns(period)
+                context["patterns"] = patterns
+                events = []
+                for day, day_events in get_timeline(period).items():
+                    for e in day_events:
+                        events.append(f"- {day} [{e[2]}] {e[3]} (tags: {e[5] or 'none'})")
+                events_text = "\n".join(events) if events else "No events logged."
+                context["reflection"] = generate_reflection(events_text, period=period, patterns_text=patterns.get("formatted_summary", ""))
+                context["message"] = f"{period.capitalize()} reflection generated."
+            elif action == "schedule":
+                context["schedule_results"] = auto_schedule_tasks()
+                context["message"] = "Auto-scheduling complete." if context["schedule_results"] else "No unscheduled tasks with durations found."
+            else:
+                context["error"] = "Unknown AI action."
         except Exception as e:
-            ai_feedback = f"Error generating insights: {str(e)}"
+            context["error"] = f"AI action failed: {e}"
 
-    return render_template(
-        "ai.html", 
-        table_html=table_html, 
-        ai_feedback=ai_feedback, 
-        prompt_keys=list(PROMPT_OPTIONS.keys())
-    )
+    return render_template("ai.html", **context)
+
+
+@app.route("/progress")
+def progress():
+    return redirect(url_for("dashboard"))
+
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    app.run(host="0.0.0.0", port=port, debug=False)
