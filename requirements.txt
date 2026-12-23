@@ -1,5 +1,6 @@
 flask
-gradio
+fastapi
+uvicorn
 a2wsgi
 python-dotenv
 dateparser
