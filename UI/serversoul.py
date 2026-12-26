@@ -1,18 +1,27 @@
 import os
+import re
+import shutil
+import sqlite3
 import subprocess
 import sys
+import threading
+from contextvars import ContextVar
 from pathlib import Path
 
 from flask import Flask, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 base_dir = os.path.abspath(os.path.dirname(__file__))
 sys.path.append(os.path.join(base_dir, ".."))
 sys.path.append("/home/vicky-404/Desktop/Projects/SOZO")
 
+import sozo.core.ai as sozo_ai
+import sozo.core.database as sozo_db
+import sozo.core.kosmo as sozo_kosmo
+import sozo.core.repos as sozo_repos
 from sozo.core.ai import generate_reflection
 from sozo.core.database import backup_database, initialize_database
 from sozo.core.kosmo import auto_schedule_tasks
-from sozo.core.runtime import DB_PATH, SOZO_DIR
 from sozo.core.services import (
     add_event,
     compute_activity_patterns,
@@ -26,76 +35,232 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("FLASK_SECRET_KEY", "soultrak-dev-secret")
 
 SYNC_DIR = Path("/tmp/sozo-db-store")
+RUNTIME_DIR = Path("/tmp/sozo-runtime")
+AUTH_DB_PATH = RUNTIME_DIR / "auth.db"
+SYNC_LOCK = threading.Lock()
+USERNAME_RE = re.compile(r"^[a-z0-9_-]{3,20}$")
+
+active_db_var: ContextVar[Path] = ContextVar("active_db_var", default=RUNTIME_DIR / "users" / "default.db")
+active_groq_key_var: ContextVar[str] = ContextVar("active_groq_key_var", default="")
 
 
-def pull_db_from_github():
+# --------------------------------------------------
+# MULTI-TENANT MONKEYPATCH FOR SOZO CORE
+# --------------------------------------------------
+
+def _tenant_get_connection():
+    db_path = active_db_var.get()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path), timeout=5.0)
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    return conn
+
+
+def _tenant_get_groq_key():
+    return active_groq_key_var.get() or os.environ.get("GROQ_API_KEY", "")
+
+
+sozo_db.get_connection = _tenant_get_connection
+sozo_repos.get_connection = _tenant_get_connection
+sozo_kosmo.get_connection = _tenant_get_connection
+sozo_ai.get_groq_api_key = _tenant_get_groq_key
+
+
+# --------------------------------------------------
+# AUTH DB & GITHUB SYNC
+# --------------------------------------------------
+
+def _auth_conn():
+    AUTH_DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(AUTH_DB_PATH), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_auth_db():
+    with _auth_conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                groq_api_key TEXT DEFAULT '',
+                theme TEXT DEFAULT 'solo'
+            )
+            """
+        )
+
+
+def pull_all_from_github():
+    RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
+    (RUNTIME_DIR / "users").mkdir(parents=True, exist_ok=True)
     repo_url = os.environ.get("GH_BACKUP_REPO", "").strip()
     if not repo_url:
         return
-    if not SYNC_DIR.exists():
-        subprocess.run(["git", "clone", repo_url, str(SYNC_DIR)], check=False)
-    else:
-        subprocess.run(["git", "-C", str(SYNC_DIR), "pull", "--rebase"], check=False)
-    remote_db = SYNC_DIR / "sozo.db"
-    if remote_db.exists():
-        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-        DB_PATH.write_bytes(remote_db.read_bytes())
+    with SYNC_LOCK:
+        if not SYNC_DIR.exists():
+            subprocess.run(["git", "clone", repo_url, str(SYNC_DIR)], check=False)
+        else:
+            subprocess.run(["git", "-C", str(SYNC_DIR), "pull", "--rebase"], check=False)
+
+        remote_auth = SYNC_DIR / "auth.db"
+        if remote_auth.exists():
+            shutil.copy2(remote_auth, AUTH_DB_PATH)
+
+        remote_users = SYNC_DIR / "users"
+        if remote_users.exists():
+            for db_file in remote_users.glob("*.db"):
+                shutil.copy2(db_file, RUNTIME_DIR / "users" / db_file.name)
 
 
-def push_db_to_github():
+def push_to_github(username: str | None = None):
     if not os.environ.get("GH_BACKUP_REPO") or not SYNC_DIR.exists():
         return
-    backup_database(SYNC_DIR / "sozo.db")
-    subprocess.run(["git", "-C", str(SYNC_DIR), "add", "sozo.db"], check=False)
-    diff = subprocess.run(["git", "-C", str(SYNC_DIR), "diff", "--cached", "--quiet"], check=False)
-    if diff.returncode == 0:
-        return
-    subprocess.run(
-        [
-            "git", "-C", str(SYNC_DIR),
-            "-c", "user.name=Sozo Sync",
-            "-c", "user.email=sync@sozo.local",
-            "commit", "-m", "sync: update sozo.db",
-        ],
-        check=False,
-    )
-    subprocess.run(["git", "-C", str(SYNC_DIR), "push", "-u", "origin", "HEAD"], check=False)
+    with SYNC_LOCK:
+        (SYNC_DIR / "users").mkdir(parents=True, exist_ok=True)
+
+        if AUTH_DB_PATH.exists():
+            shutil.copy2(AUTH_DB_PATH, SYNC_DIR / "auth.db")
+            subprocess.run(["git", "-C", str(SYNC_DIR), "add", "auth.db"], check=False)
+
+        if username:
+            user_runtime_db = RUNTIME_DIR / "users" / f"{username}.db"
+            if user_runtime_db.exists():
+                token = active_db_var.set(user_runtime_db)
+                try:
+                    backup_database(SYNC_DIR / "users" / f"{username}.db")
+                finally:
+                    active_db_var.reset(token)
+                subprocess.run(["git", "-C", str(SYNC_DIR), "add", f"users/{username}.db"], check=False)
+
+        diff = subprocess.run(["git", "-C", str(SYNC_DIR), "diff", "--cached", "--quiet"], check=False)
+        if diff.returncode == 0:
+            return
+
+        subprocess.run(
+            [
+                "git", "-C", str(SYNC_DIR),
+                "-c", "user.name=Sozo Sync",
+                "-c", "user.email=sync@sozo.local",
+                "commit", "-m", f"sync: {username or 'auth'}",
+            ],
+            check=False,
+        )
+        subprocess.run(["git", "-C", str(SYNC_DIR), "pull", "--rebase"], check=False)
+        subprocess.run(["git", "-C", str(SYNC_DIR), "push", "-u", "origin", "HEAD"], check=False)
 
 
-pull_db_from_github()
-initialize_database()
+pull_all_from_github()
+init_auth_db()
 
+
+def _get_user(username: str):
+    with _auth_conn() as conn:
+        return conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+
+
+def _bind_user_context(user_row):
+    username = user_row["username"]
+    user_db = RUNTIME_DIR / "users" / f"{username}.db"
+
+    # Migrate legacy single-user sozo.db to the first registered account if present
+    legacy_db = SYNC_DIR / "sozo.db"
+    if not user_db.exists() and legacy_db.exists():
+        shutil.copy2(legacy_db, user_db)
+
+    active_db_var.set(user_db)
+    active_groq_key_var.set(user_row["groq_api_key"] or "")
+    initialize_database()
+
+
+# --------------------------------------------------
+# AUTH ROUTES & REQUEST GUARD
+# --------------------------------------------------
 
 @app.before_request
-def require_pin():
-    pin = os.environ.get("SOULTRAK_PIN", "").strip()
-    if not pin or request.path.startswith("/static"):
+def load_authenticated_user():
+    if request.path.startswith("/static") or request.endpoint in ("login", "register"):
         return None
-    if session.get("authed"):
-        return None
-    if request.form.get("pin") == pin or request.args.get("pin") == pin:
-        session["authed"] = True
-        return None
-    return (
-        """
-        <!doctype html>
-        <html><body style="background:#0a0a0a;color:#eee;font-family:monospace;display:grid;place-items:center;height:100vh;margin:0">
-          <form method="POST" style="border:1px solid #552ce2;padding:2rem;border-radius:8px;background:#141414">
-            <h3 style="margin-top:0;color:#00bfff">SoulTrak Locked</h3>
-            <input type="password" name="pin" placeholder="Enter PIN" autofocus
-                   style="padding:0.6rem;background:#0a0a0a;color:#fff;border:1px solid #552ce2;border-radius:4px">
-            <button type="submit" style="padding:0.6rem 1rem;background:#552ce2;color:#fff;border:none;border-radius:4px;cursor:pointer">Unlock</button>
-          </form>
-        </body></html>
-        """,
-        401,
-    )
+    username = session.get("username")
+    if not username:
+        return redirect(url_for("login"))
+    user = _get_user(username)
+    if not user:
+        session.clear()
+        return redirect(url_for("login"))
+    session["theme"] = user["theme"] or "solo"
+    _bind_user_context(user)
+    return None
 
 
 @app.context_processor
-def inject_theme():
-    return dict(theme=session.get("theme", "solo"), has_api_key=bool(os.environ.get("GROQ_API_KEY")))
+def inject_globals():
+    username = session.get("username")
+    user = _get_user(username) if username else None
+    has_personal_key = bool(user and user["groq_api_key"])
+    has_any_key = has_personal_key or bool(os.environ.get("GROQ_API_KEY"))
+    return dict(
+        theme=session.get("theme", "solo"),
+        current_user=username,
+        has_api_key=has_any_key,
+        has_personal_key=has_personal_key,
+    )
 
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip().lower()
+        password = request.form.get("password") or ""
+        user = _get_user(username)
+        if not user or not check_password_hash(user["password_hash"], password):
+            return render_template("login.html", error="Invalid username or password."), 401
+        session["username"] = user["username"]
+        session["theme"] = user["theme"] or "solo"
+        return redirect(url_for("dashboard"))
+    return render_template("login.html")
+
+
+@app.route("/register", methods=["POST"])
+def register():
+    username = (request.form.get("username") or "").strip().lower()
+    password = request.form.get("password") or ""
+    invite = (request.form.get("invite_code") or "").strip()
+    expected_invite = os.environ.get("INVITE_CODE", "").strip()
+
+    if expected_invite and invite != expected_invite:
+        return render_template("login.html", error="Invalid invite code."), 403
+    if not USERNAME_RE.match(username):
+        return render_template("login.html", error="Username must be 3–20 chars (a-z, 0-9, _, -)."), 400
+    if len(password) < 4:
+        return render_template("login.html", error="Password must be at least 4 characters."), 400
+    if _get_user(username):
+        return render_template("login.html", error="Username already taken."), 400
+
+    with _auth_conn() as conn:
+        conn.execute(
+            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+            (username, generate_password_hash(password)),
+        )
+
+    user = _get_user(username)
+    _bind_user_context(user)
+    push_to_github(username)
+    session["username"] = username
+    return redirect(url_for("dashboard"))
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# --------------------------------------------------
+# APP ROUTES
+# --------------------------------------------------
 
 def _safe_int(value, default=None):
     try:
@@ -166,7 +331,7 @@ def add_quick_event():
             duration=duration,
             priority=priority,
         )
-        push_db_to_github()
+        push_to_github(session["username"])
         return render_template("dash.html", **_dashboard_context(message="Event added & synced."))
     except Exception as e:
         return render_template("dash.html", **_dashboard_context(error=f"Could not add event: {e}")), 400
@@ -179,7 +344,7 @@ def log_natural():
         return render_template("dash.html", **_dashboard_context(error="Natural language text is required.")), 400
     try:
         saved = log_natural_events(text)
-        push_db_to_github()
+        push_to_github(session["username"])
         summary = "; ".join(f"{cat}: {val}" for cat, val, _tags in saved)
         return render_template("dash.html", **_dashboard_context(message=f"Logged {len(saved)} event(s): {summary}"))
     except Exception as e:
@@ -189,12 +354,22 @@ def log_natural():
 @app.route("/settings", methods=["GET", "POST"])
 def settings():
     if request.method == "POST":
-        session["theme"] = request.form.get("theme", "solo")
+        chosen_theme = request.form.get("theme", "solo")
         api_key = (request.form.get("groq_api_key") or "").strip()
-        if api_key:
-            os.environ["GROQ_API_KEY"] = api_key
-            SOZO_DIR.mkdir(parents=True, exist_ok=True)
-            (SOZO_DIR / ".env").write_text(f"GROQ_API_KEY={api_key}\n", encoding="utf-8")
+        username = session["username"]
+        with _auth_conn() as conn:
+            if api_key:
+                conn.execute(
+                    "UPDATE users SET theme = ?, groq_api_key = ? WHERE username = ?",
+                    (chosen_theme, api_key, username),
+                )
+            else:
+                conn.execute(
+                    "UPDATE users SET theme = ? WHERE username = ?",
+                    (chosen_theme, username),
+                )
+        session["theme"] = chosen_theme
+        push_to_github()
         return redirect(url_for("settings"))
     return render_template("settings.html")
 
@@ -234,7 +409,7 @@ def ai_page():
                 context["message"] = f"{period.capitalize()} reflection generated."
             elif action == "schedule":
                 context["schedule_results"] = auto_schedule_tasks()
-                push_db_to_github()
+                push_to_github(session["username"])
                 context["message"] = "Auto-scheduling complete." if context["schedule_results"] else "No unscheduled tasks with durations found."
             else:
                 context["error"] = "Unknown AI action."
