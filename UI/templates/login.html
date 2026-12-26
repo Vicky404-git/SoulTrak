@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SoulTrak - Sign In</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style-' + theme + '.css') }}">
+</head>
+<body>
+  <header>
+    <nav class="navbar">
+      <div class="nav-left">
+        <a href="{{ url_for('login') }}"><h1>SoulTrak</h1></a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="page-header">
+      <p class="eyebrow">SOZO MULTI-USER / INVITE ONLY</p>
+      <h2>Enter SoulTrak</h2>
+      <p class="muted">Sign in to your personal timeline or claim an account with the invite code.</p>
+    </section>
+
+    {% if error %}
+    <section class="panel narrow" style="border-color:#ff4d4d;">
+      <p style="color:#ff6b6b;margin:0;">{{ error }}</p>
+    </section>
+    {% endif %}
+
+    <section class="panel narrow">
+      <h3>Login</h3>
+      <form method="POST" action="{{ url_for('login') }}" class="stack-form">
+        <label for="login_username">Username
+          <input id="login_username" name="username" placeholder="vicky" required autofocus>
+        </label>
+        <label for="login_password">Password
+          <input id="login_password" type="password" name="password" placeholder="••••••" required>
+        </label>
+        <button type="submit">Unlock Timeline</button>
+      </form>
+    </section>
+
+    <section class="panel narrow">
+      <h3>New Account</h3>
+      <form method="POST" action="{{ url_for('register') }}" class="stack-form">
+        <label for="reg_username">Username
+          <input id="reg_username" name="username" placeholder="lowercase, 3-20 chars" required>
+        </label>
+        <label for="reg_password">Password
+          <input id="reg_password" type="password" name="password" placeholder="min 4 chars" required>
+        </label>
+        <label for="reg_invite">Invite Code
+          <input id="reg_invite" type="password" name="invite_code" placeholder="Enter invite code" required>
+        </label>
+        <button type="submit">Create Account</button>
+      </form>
+    </section>
+  </main>
+
+  <footer>
+    <p>Made with ❤️ by Vikas Dhruw • SoulTrak</p>
+  </footer>
+</body>
+</html>
