@@ -1,3 +1,39 @@
+{% macro event_row(e) %}
+<tr>
+  <td>{{ e[0] }}</td>
+  <td>{{ e[1][:16].replace('T', ' ') if e[1] else '—' }}</td>
+  <td><span class="pill">{{ e[2] }}</span></td>
+  <td class="left">{{ e[3] }}</td>
+  <td class="left muted">{{ e[5] or "—" }}</td>
+  <td class="left muted">{{ e[6] or "—" }}</td>
+  <td>{{ e[7] if e[7] is not none else "—" }}</td>
+  <td class="actions-cell">
+    <details class="row-edit">
+      <summary>Edit</summary>
+      <form method="POST" action="{{ url_for('edit_event_route', event_id=e[0]) }}" class="stack-form compact-form">
+        <div class="form-row">
+          <label>Category <input name="category" value="{{ e[2] }}" required></label>
+          <label>Priority <input name="priority" type="number" min="1" max="5" value="2"></label>
+        </div>
+        <label>Value <input name="value" value="{{ e[3] }}" required></label>
+        <div class="form-row">
+          <label>Tags <input name="tags" value="{{ e[5] or '' }}"></label>
+          <label>Files <input name="files" value="{{ e[6] or '' }}"></label>
+        </div>
+        <div class="form-row">
+          <label>Duration (min) <input name="duration" type="number" min="1" placeholder="optional"></label>
+          <label>Deadline <input name="deadline" placeholder="optional ISO date"></label>
+        </div>
+        <label>Relates to ID <input name="relates_to" type="number" min="1" value="{{ e[7] if e[7] is not none else '' }}"></label>
+        <button type="submit">Save</button>
+      </form>
+    </details>
+    <form method="POST" action="{{ url_for('delete_event_route', event_id=e[0]) }}" class="inline-form">
+      <button type="submit" class="btn-danger" onclick="return confirm('Delete event #{{ e[0] }}?');">Delete</button>
+    </form>
+  </td>
+</tr>
+{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -15,7 +51,9 @@
       <div class="nav-right">
         <a href="{{ url_for('dashboard') }}">Dashboard</a>
         <a href="{{ url_for('ai_page') }}">AI</a>
+        <a href="{{ url_for('vault_page') }}">Vault</a>
         <a href="{{ url_for('settings') }}">Settings</a>
+        <a href="{{ url_for('logout') }}">Logout ({{ current_user }})</a>
       </div>
     </nav>
   </header>
@@ -24,7 +62,7 @@
     <section class="page-header">
       <p class="eyebrow">SOZO BACKEND / LIVE LOG</p>
       <h2>Dashboard</h2>
-      <p class="muted">Capture events, review today, and scan the week timeline.</p>
+      <p class="muted">Capture events, filter the timeline, and stay synced with Sōzō.</p>
     </section>
 
     {% if message %}<div class="notice success">{{ message }}</div>{% endif %}
@@ -34,6 +72,26 @@
       <div class="card"><span class="card-label">Today</span><strong>{{ today_count }}</strong><span class="muted">events logged</span></div>
       <div class="card"><span class="card-label">Total</span><strong>{{ total_events }}</strong><span class="muted">events in DB</span></div>
       <div class="card"><span class="card-label">Top Category</span><strong>{{ top_category }}</strong><span class="muted">{{ top_category_count }} entries</span></div>
+      <div class="card"><span class="card-label">Kosmo Window</span><strong>{{ kosmo.start_hour }}–{{ kosmo.end_hour }}</strong><span class="muted">{{ kosmo.scheduled_slots|length }} scheduled slots</span></div>
+    </section>
+
+    <section class="panel">
+      <h3>Filter Timeline</h3>
+      <form method="GET" action="{{ url_for('dashboard') }}" class="form-row filter-bar">
+        <label>Period
+          <select name="period">
+            <option value="week" {% if period == 'week' %}selected{% endif %}>Last 7 days</option>
+            <option value="month" {% if period == 'month' %}selected{% endif %}>Last 30 days</option>
+          </select>
+        </label>
+        <label>Search <input name="q" value="{{ q }}" placeholder="keyword"></label>
+        <label>Tag <input name="tag" value="{{ tag }}" placeholder="tag"></label>
+        <label>File <input name="file" value="{{ file_ref }}" placeholder="file reference"></label>
+        <div class="filter-actions">
+          <button type="submit">Apply</button>
+          <a class="cta cta-ghost" href="{{ url_for('export_markdown', tag=tag or None) }}">Export MD</a>
+        </div>
+      </form>
     </section>
 
     <section class="panel-grid">
@@ -66,7 +124,7 @@
         <p class="muted">Write naturally. Sōzō will parse and save structured events.</p>
         <form method="POST" action="{{ url_for('log_natural') }}" class="stack-form">
           <label>Log
-            <textarea name="text" rows="6" placeholder="e.g. studied DSA for 2 hours and pushed the SoulTrak UI refactor..." required></textarea>
+            <textarea name="text" rows="5" placeholder="e.g. studied DSA for 2 hours and pushed the SoulTrak UI refactor..." required></textarea>
           </label>
           <button type="submit">⚡ Log with AI</button>
         </form>
@@ -87,24 +145,56 @@
       </div>
     </section>
 
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>Kosmo Reminders &amp; Schedule</h3>
+        <p class="muted">Due reminders and scheduled task slots ({{ kosmo.start_hour }}:00–{{ kosmo.end_hour }}:00).</p>
+        <form method="POST" action="{{ url_for('kosmo_check') }}">
+          <button type="submit">Check Due Reminders</button>
+        </form>
+        {% if kosmo.due_reminders %}
+        <h4 class="subhead">Due Reminders</h4>
+        <ul class="timeline-list">
+          {% for eid, ts, cat, val in kosmo.due_reminders %}
+          <li><span class="pill">{{ cat }}</span> <span class="tl-value">{{ val }}</span> <span class="muted">#{{ eid }} · {{ ts[:16].replace('T', ' ') }}</span></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if kosmo.scheduled_slots %}
+        <h4 class="subhead">Scheduled Slots</h4>
+        <ul class="timeline-list">
+          {% for eid, start, cat, val, duration in kosmo.scheduled_slots %}
+          <li><span class="pill">{{ cat }}</span> <span class="tl-value">{{ val }}</span> <span class="muted">{{ start[:16].replace('T', ' ') }}{% if duration %} · {{ duration }}m{% endif %} · #{{ eid }}</span></li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">No auto-scheduled slots yet. Use AI &amp; Schedule to slot tasks.</p>
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h3>Yesterday's Standup</h3>
+        {% if standup %}
+          {% for group, items in standup.items() %}
+          <h4 class="subhead">{{ group }} ({{ items|length }})</h4>
+          <ul class="timeline-list">
+            {% for item in items %}<li>{{ item }}</li>{% endfor %}
+          </ul>
+          {% endfor %}
+        {% else %}
+          <p class="muted">No events logged yesterday.</p>
+        {% endif %}
+      </div>
+    </section>
+
     <section class="panel">
       <h3>Today</h3>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>ID</th><th>Time</th><th>Category</th><th>Value</th><th>Tags</th><th>Files</th><th>Rel</th></tr></thead>
+          <thead><tr><th>ID</th><th>Time</th><th>Category</th><th>Value</th><th>Tags</th><th>Files</th><th>Rel</th><th>Actions</th></tr></thead>
           <tbody>
-            {% for e in today_events %}
-            <tr>
-              <td>{{ e[0] }}</td>
-              <td>{{ e[1][11:16] if e[1] and e[1]|length > 16 else e[1] }}</td>
-              <td><span class="pill">{{ e[2] }}</span></td>
-              <td class="left">{{ e[3] }}</td>
-              <td class="left muted">{{ e[5] or "—" }}</td>
-              <td class="left muted">{{ e[6] or "—" }}</td>
-              <td>{{ e[7] if e[7] is not none else "—" }}</td>
-            </tr>
-            {% else %}
-            <tr><td colspan="7" class="muted">No events today. Log your first one above.</td></tr>
+            {% for e in today_events %}{{ event_row(e) }}{% else %}
+            <tr><td colspan="8" class="muted">No events today. Log your first one above.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -112,24 +202,17 @@
     </section>
 
     <section class="panel">
-      <h3>Timeline (Last 7 Days)</h3>
-      {% for day, events in timeline|dictsort(reverse=true) %}
-      <div class="timeline-day">
-        <div class="timeline-date">{{ day }}</div>
-        <ul class="timeline-list">
-          {% for e in events %}
-          <li>
-            <span class="time">{{ e[1][11:16] if e[1] and e[1]|length > 16 else "" }}</span>
-            <span class="pill">{{ e[2] }}</span>
-            <span class="tl-value">{{ e[3] }}</span>
-            {% if e[5] %}<span class="muted tags">#{{ e[5].replace(',', ' #') }}</span>{% endif %}
-          </li>
-          {% endfor %}
-        </ul>
+      <h3>Timeline ({{ period|capitalize }}{% if tag %} · #{{ tag }}{% endif %}{% if q %} · "{{ q }}"{% endif %}{% if file_ref %} · {{ file_ref }}{% endif %})</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>When</th><th>Category</th><th>Value</th><th>Tags</th><th>Files</th><th>Rel</th><th>Actions</th></tr></thead>
+          <tbody>
+            {% for e in events %}{{ event_row(e) }}{% else %}
+            <tr><td colspan="8" class="muted">No events match the current filters.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
       </div>
-      {% else %}
-      <p class="muted">No timeline events in the last 7 days.</p>
-      {% endfor %}
     </section>
   </main>
 

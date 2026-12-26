@@ -291,6 +291,59 @@ footer {
   font-size: 0.95rem;
 }
 
+/* Filter bar, inline row actions, vault & graph */
+.filter-bar { align-items: end; }
+.filter-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+.filter-actions .cta { margin-top: 0; }
+.actions-cell { min-width: 120px; }
+.row-edit { position: relative; }
+.row-edit summary {
+  cursor: pointer;
+  font-family: 'Silkscreen', monospace;
+  font-size: 0.65rem;
+  color: var(--accent2);
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--accent2);
+  border-radius: 3px;
+  display: inline-block;
+}
+.row-edit summary:hover { background: rgba(0, 191, 255, 0.15); }
+.row-edit[open] summary { margin-bottom: 0.5rem; }
+.compact-form {
+  background: var(--panel2);
+  border: 1px solid #3a2480;
+  padding: 0.7rem;
+  border-radius: 5px;
+  min-width: 260px;
+  max-width: 340px;
+  text-align: left;
+}
+.compact-form label { font-size: 0.85rem; }
+.compact-form input { padding: 0.4rem 0.5rem; font-size: 0.9rem; }
+.compact-form button { width: 100%; align-self: stretch; padding: 0.45rem 0.7rem; }
+.inline-form { display: inline-block; margin-left: 0.4rem; }
+.btn-danger {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.62rem;
+  background: transparent;
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  box-shadow: none;
+}
+.btn-danger:hover { background: var(--danger); color: #0a0a0a; }
+.note-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.note-list li { display: flex; justify-content: space-between; gap: 0.8rem; border-bottom: 1px dashed #333; padding-bottom: 0.4rem; }
+.note-list a { color: var(--accent2); text-decoration: none; }
+.note-list a:hover { text-decoration: underline; }
+.mermaid-wrap {
+  background: #0d0d0d;
+  border: 1px solid #3a2480;
+  border-radius: 6px;
+  padding: 1rem;
+  overflow-x: auto;
+}
+.mermaid-wrap .mermaid { margin: 0; text-align: center; }
+
 @media (max-width: 700px) {
   body { font-size: 18px; }
   .page { padding: 1rem 0.75rem 2rem; }
@@ -298,5 +351,9 @@ footer {
   .page-header h2 { font-size: 1.4rem; }
   .hero-clean h2 { font-size: 1.5rem; }
   .form-row { grid-template-columns: 1fr; }
+  .filter-actions { width: 100%; }
+  .filter-actions button, .filter-actions .cta { flex: 1; text-align: center; }
+  .compact-form { min-width: 0; max-width: 100%; }
   button { width: 100%; align-self: stretch; }
+  .btn-danger, .inline-form button { width: auto; }
 }

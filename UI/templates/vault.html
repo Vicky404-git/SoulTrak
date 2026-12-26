@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>SoulTrak - Vault</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style-' + theme + '.css') }}">
+  <script type="module">
+    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';
+    mermaid.initialize({ startOnLoad: true, theme: 'dark' });
+  </script>
+</head>
+<body>
+  <header>
+    <nav class="navbar">
+      <div class="nav-left">
+        <a href="{{ url_for('home') }}"><h1>SoulTrak</h1></a>
+      </div>
+      <div class="nav-right">
+        <a href="{{ url_for('dashboard') }}">Dashboard</a>
+        <a href="{{ url_for('ai_page') }}">AI</a>
+        <a href="{{ url_for('vault_page') }}">Vault</a>
+        <a href="{{ url_for('settings') }}">Settings</a>
+        <a href="{{ url_for('logout') }}">Logout ({{ current_user }})</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="page">
+    <section class="page-header">
+      <p class="eyebrow">SOZO / SECOND BRAIN</p>
+      <h2>Vault &amp; Knowledge Graph</h2>
+      <p class="muted">Notes, full-text search, concept nodes, and Sōzō's Mermaid graph.</p>
+    </section>
+
+    {% if message %}<div class="notice success">{{ message }}</div>{% endif %}
+    {% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>Brain Search</h3>
+        <form method="GET" action="{{ url_for('vault_page') }}" class="stack-form">
+          <label>Keyword <input name="brain" value="{{ brain_query or '' }}" placeholder="search vault contents" required></label>
+          <button type="submit">Search Notes</button>
+        </form>
+        {% if brain_query %}
+          {% if brain_results %}
+          <h4 class="subhead">Matches</h4>
+          <ul class="timeline-list">
+            {% for filename, snippet in brain_results %}
+            <li><span class="pill">{{ filename }}</span> <span class="muted">{{ snippet }}</span></li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="muted">No notes contain "{{ brain_query }}".</p>
+          {% endif %}
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h3>Concept Node</h3>
+        <form method="GET" action="{{ url_for('vault_page') }}" class="stack-form">
+          <label>Concept <input name="concept" value="{{ concept_query or '' }}" placeholder="e.g. sozo, python" required></label>
+          <button type="submit">Inspect Concept</button>
+        </form>
+        {% if concept %}
+          <h4 class="subhead">Notes ({{ concept.notes|length }})</h4>
+          {% if concept.notes %}
+          <ul class="timeline-list">{% for note in concept.notes %}<li>{{ note }}</li>{% endfor %}</ul>
+          {% else %}<p class="muted">None</p>{% endif %}
+          <h4 class="subhead">Projects ({{ concept.projects|length }})</h4>
+          {% if concept.projects %}
+          <ul class="timeline-list">{% for p in concept.projects %}<li>{{ p[1][:10] }} · {{ p[3] }}</li>{% endfor %}</ul>
+          {% else %}<p class="muted">None</p>{% endif %}
+          <h4 class="subhead">Events ({{ concept.events|length }})</h4>
+          {% if concept.events %}
+          <ul class="timeline-list">{% for e in concept.events %}<li><span class="pill">{{ e[2] }}</span> {{ e[3] }}</li>{% endfor %}</ul>
+          {% else %}<p class="muted">None</p>{% endif %}
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h3>Graph &amp; Lineage</h3>
+        <p class="muted">Visualize [[wikilinks]] between notes or the lineage of an event ID.</p>
+        <div class="filter-actions">
+          <a class="cta cta-ghost" href="{{ url_for('vault_page', graph='1') }}">Knowledge Graph</a>
+        </div>
+        <form method="GET" action="{{ url_for('vault_page') }}" class="stack-form">
+          <label>Lineage of Event ID <input name="lineage" type="number" min="1" value="{{ lineage_id or '' }}" placeholder="e.g. 1" required></label>
+          <button type="submit">Show Lineage</button>
+        </form>
+      </div>
+    </section>
+
+    {% if mermaid_graph %}
+    <section class="panel">
+      <h3>{% if lineage_id is not none %}Lineage of #{{ lineage_id }}{% else %}Knowledge Graph{% endif %}</h3>
+      {% if lineage_root %}<p class="muted">{{ lineage_root[2] }} → {{ lineage_root[3] }}</p>{% endif %}
+      <div class="mermaid-wrap"><pre class="mermaid">{{ mermaid_graph }}</pre></div>
+    </section>
+    {% endif %}
+
+    <section class="panel-grid">
+      <div class="panel">
+        <h3>All Notes ({{ notes|length }})</h3>
+        {% if notes %}
+        <ul class="note-list">
+          {% for note in notes %}
+          <li>
+            <a href="{{ url_for('vault_page', note=note.rel) }}">{{ note.title }}</a>
+            <span class="muted">{{ note.folder }}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        {% else %}
+        <p class="muted">Your vault is empty. Create a note on the right.</p>
+        {% endif %}
+      </div>
+
+      <div class="panel">
+        <h3>{% if note_path %}Editing: {{ note_path }}{% else %}New Note{% endif %}</h3>
+        <form method="POST" action="{{ url_for('vault_save') }}" class="stack-form">
+          {% if note_path %}
+          <input type="hidden" name="path" value="{{ note_path }}">
+          {% else %}
+          <div class="form-row">
+            <label>Title <input name="title" placeholder="Note title" required></label>
+            <label>Category <input name="category" value="journal" placeholder="journal / ideas"></label>
+          </div>
+          <label>Tags <input name="tags" placeholder="comma,separated"></label>
+          {% endif %}
+          <label>Content
+            <textarea name="content" rows="14" placeholder="Write in Markdown... use [[Note Title]] to link notes.">{{ note_content or '' }}</textarea>
+          </label>
+          <button type="submit">Save Note</button>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>Made with ❤️ by Vikas Dhruw • SoulTrak 2025</p>
+  </footer>
+</body>
+</html>
