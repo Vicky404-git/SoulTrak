@@ -269,7 +269,34 @@ def _safe_int(value, default=None):
         return default
 
 
+import time
+_LAST_PULL: dict[str, float] = {}
+
+
+def pull_user_from_github(username: str):
+    if not os.environ.get("GH_BACKUP_REPO") or not SYNC_DIR.exists():
+        return
+    now = time.time()
+    if now - _LAST_PULL.get(username, 0.0) < 10.0:
+        return
+    with SYNC_LOCK:
+        if time.time() - _LAST_PULL.get(username, 0.0) < 10.0:
+            return
+        subprocess.run(["git", "-C", str(SYNC_DIR), "pull", "--rebase"], check=False)
+        remote_db = SYNC_DIR / "users" / f"{username}.db"
+        local_db = RUNTIME_DIR / "users" / f"{username}.db"
+        if remote_db.exists() and remote_db.stat().st_size > 0:
+            for ext in ("-wal", "-shm"):
+                sidecar = Path(str(local_db) + ext)
+                if sidecar.exists():
+                    sidecar.unlink()
+            shutil.copy2(remote_db, local_db)
+        _LAST_PULL[username] = time.time()
+
+
 def _dashboard_context(message=None, error=None):
+    if session.get('username'):
+        pull_user_from_github(session['username'])
     today_events = show_today()
     stats = get_stats()
     timeline = get_timeline("week")
